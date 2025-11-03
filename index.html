@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Block Blast Sederhana 💥</title>
+    <style>
+        /* --- CSS untuk Tampilan --- */
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #f0f4f8; /* Latar belakang cerah */
+            color: #333;
+            user-select: none; /* Mencegah seleksi teks */
+        }
+
+        #game-container {
+            border: 5px solid #3498db; /* Border biru yang menarik */
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+            background-color: #ecf0f1;
+            padding: 10px;
+            border-radius: 15px;
+            text-align: center;
+        }
+
+        #score-board {
+            font-size: 1.5em;
+            margin-bottom: 10px;
+            font-weight: bold;
+            color: #e74c3c; /* Warna merah untuk skor */
+        }
+
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr); /* Papan 8x8 */
+            grid-template-rows: repeat(8, 1fr);
+            width: 320px; /* Lebar total papan */
+            height: 320px; /* Tinggi total papan */
+            border: 2px solid #2c3e50;
+            background-color: #bdc3c7;
+        }
+
+        .block {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2em;
+            cursor: pointer;
+            transition: transform 0.1s ease-out;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            position: relative; /* Untuk animasi ledakan */
+        }
+
+        /* Warna Blok */
+        .color-1 { background-color: #e74c3c; } /* Merah */
+        .color-2 { background-color: #2ecc71; } /* Hijau */
+        .color-3 { background-color: #3498db; } /* Biru */
+        .color-4 { background-color: #f1c40f; } /* Kuning */
+        .color-5 { background-color: #9b59b6; } /* Ungu */
+
+        .block:active {
+            transform: scale(0.9); /* Efek sentuh/tekan */
+        }
+
+        /* Animasi Ledakan (saat blok dihilangkan) */
+        @keyframes blast {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+
+        .blasting {
+            animation: blast 0.3s forwards;
+        }
+
+        #message {
+            margin-top: 15px;
+            font-size: 1.1em;
+            color: #27ae60;
+        }
+
+        #restart-btn {
+            padding: 10px 20px;
+            font-size: 1em;
+            margin-top: 15px;
+            background-color: #e67e22;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        #restart-btn:hover {
+            background-color: #d35400;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <h1>Block Blast! 💥</h1>
+        <div id="score-board">Skor: <span id="score">0</span></div>
+        <div id="game-board">
+            </div>
+        <div id="message">Ketuk (Tap) blok untuk mulai!</div>
+        <button id="restart-btn">Mulai Ulang Game</button>
+    </div>
+
+    <script>
+        // --- JavaScript untuk Logika Game ---
+        const BOARD_SIZE = 8;
+        const NUM_COLORS = 5;
+        const board = [];
+        let score = 0;
+        let isProcessing = false; // Mencegah klik saat animasi/proses
+
+        const gameBoard = document.getElementById('game-board');
+        const scoreElement = document.getElementById('score');
+        const messageElement = document.getElementById('message');
+        const restartButton = document.getElementById('restart-btn');
+
+        /**
+         * Mengisi papan dengan blok warna acak
+         */
+        function initializeBoard() {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                board[r] = [];
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    board[r][c] = Math.ceil(Math.random() * NUM_COLORS);
+                }
+            }
+            renderBoard();
+        }
+
+        /**
+         * Menggambar ulang papan di HTML
+         */
+        function renderBoard() {
+            gameBoard.innerHTML = '';
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const block = document.createElement('div');
+                    block.classList.add('block', `color-${board[r][c]}`);
+                    block.dataset.row = r;
+                    block.dataset.col = c;
+                    // Hanya tambahkan event listener untuk sentuhan/klik
+                    block.addEventListener('touchstart', handleBlockTap, { passive: true });
+                    block.addEventListener('mousedown', handleBlockTap); // Untuk desktop
+                    gameBoard.appendChild(block);
+                }
+            }
+        }
+
+        /**
+         * Handler untuk sentuhan (tap) atau klik blok
+         */
+        function handleBlockTap(event) {
+            if (isProcessing) return;
+
+            // Mendapatkan elemen blok yang disentuh/diklik
+            const targetBlock = event.currentTarget;
+            const r = parseInt(targetBlock.dataset.row);
+            const c = parseInt(targetBlock.dataset.col);
+
+            // Menjalankan logika game
+            isProcessing = true;
+            processTap(r, c);
+        }
+
+        /**
+         * Mencari dan menghapus blok yang berdekatan dengan warna yang sama (minimal 2)
+         */
+        function findAndBlast(startR, startC) {
+            const targetColor = board[startR][startC];
+            if (targetColor === 0) return 0; // Sudah diledakkan
+            
+            const toBlast = [];
+            const queue = [{ r: startR, c: startC }];
+            const visited = new Set();
+            
+            // Menggunakan BFS (Breadth-First Search) untuk menemukan blok yang berdekatan
+            while (queue.length > 0) {
+                const { r, c } = queue.shift();
+                const key = `${r},${c}`;
+
+                if (r < 0 || r >= BOARD_SIZE || c < 0 || c >= BOARD_SIZE || board[r][c] !== targetColor || visited.has(key)) {
+                    continue;
+                }
+
+                visited.add(key);
+                toBlast.push({ r, c });
+
+                // Tetangga (atas, bawah, kiri, kanan)
+                queue.push({ r: r - 1, c: c });
+                queue.push({ r: r + 1, c: c });
+                queue.push({ r: r, c: c - 1 });
+                queue.push({ r: r, c: c + 1 });
+            }
+
+            if (toBlast.length >= 2) {
+                // Animasikan dan hapus blok
+                toBlast.forEach(({ r, c }) => {
+                    // Cari elemen blok di DOM
+                    const blockElement = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+                    if (blockElement) {
+                        blockElement.classList.add('blasting');
+                        // Hapus blok dari DOM setelah animasi
+                        setTimeout(() => {
+                             if(blockElement.parentNode) {
+                                blockElement.parentNode.removeChild(blockElement);
+                             }
+                        }, 300); 
+                    }
+                    board[r][c] = 0; // Tandai sebagai kosong (diledakkan)
+                });
+
+                return toBlast.length;
+            }
+
+            return 0; // Tidak cukup blok untuk diledakkan
+        }
+
+        /**
+         * Logika inti game setelah tap/klik
+         */
+        function processTap(r, c) {
+            const numBlasted = findAndBlast(r, c);
+
+            if (numBlasted > 0) {
+                score += numBlasted * 10;
+                scoreElement.textContent = score;
+                messageElement.textContent = `Blast! +${numBlasted * 10} poin!`;
+                
+                // Tunggu sebentar untuk animasi ledakan sebelum menjalankan gravitasi
+                setTimeout(() => {
+                    applyGravity();
+                    refillBoard();
+                    renderBoard(); // Render ulang setelah semua perubahan
+                    checkForMoves();
+                    isProcessing = false;
+                }, 400); // Durasi animasi + sedikit jeda
+                
+            } else {
+                messageElement.textContent = "Minimal 2 blok berwarna sama harus berdekatan!";
+                isProcessing = false;
+            }
+        }
+
+        /**
+         * Membuat blok jatuh ke bawah
+         */
+        function applyGravity() {
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                const column = [];
+                // Kumpulkan semua blok yang masih ada (bukan 0)
+                for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+                    if (board[r][c] !== 0) {
+                        column.push(board[r][c]);
+                    }
+                }
+
+                // Isi kembali kolom dari bawah ke atas
+                for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+                    board[r][c] = column.length > 0 ? column.shift() : 0;
+                }
+            }
+        }
+
+        /**
+         * Mengisi ruang kosong (nilai 0) dengan blok warna baru secara acak
+         */
+        function refillBoard() {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === 0) {
+                        board[r][c] = Math.ceil(Math.random() * NUM_COLORS);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Memeriksa apakah masih ada gerakan yang mungkin (2 blok berdekatan)
+         */
+        function checkForMoves() {
+            let possibleMoves = false;
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const color = board[r][c];
+                    if (color !== 0) {
+                        // Cek tetangga kanan
+                        if (c + 1 < BOARD_SIZE && board[r][c + 1] === color) {
+                            possibleMoves = true;
+                            break;
+                        }
+                        // Cek tetangga bawah
+                        if (r + 1 < BOARD_SIZE && board[r + 1][c] === color) {
+                            possibleMoves = true;
+                            break;
+                        }
+                    }
+                }
+                if (possibleMoves) break;
+            }
+
+            if (!possibleMoves) {
+                messageElement.textContent = `🎉 Game Over! Skor Akhir Anda: ${score}! Klik 'Mulai Ulang'.`;
+                isProcessing = true; // Kunci game
+            }
+        }
+
+        /**
+         * Mengatur ulang game
+         */
+        function restartGame() {
+            score = 0;
+            isProcessing = false;
+            scoreElement.textContent = score;
+            messageElement.textContent = "Ketuk (Tap) blok untuk mulai!";
+            initializeBoard();
+        }
+        
+        // Event listener untuk tombol restart
+        restartButton.addEventListener('click', restartGame);
+
+        // Memulai game saat halaman dimuat
+        initializeBoard();
+    </script>
+</body>
+</html>
